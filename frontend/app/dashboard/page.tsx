@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { DashboardHeader, TimeRange } from "@/components/dashboard/DashboardHeader";
 import { DashboardTransactions } from "@/components/dashboard/DashboardTransactions";
 import { DashboardWatchlist } from "@/components/dashboard/DashboardWatchlist";
@@ -9,6 +9,8 @@ import { StockTradePanel } from "@/components/dashboard/StockTradePanel";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { getToken } from "@/lib/auth/token";
+import { ensureDefaultPortfolio } from "@/lib/portfolio";
+import { DashboardPortfoliosBar } from "@/components/dashboard/DashboardPortfoliosBar";
 import {
   api,
   DashboardSnapshot,
@@ -23,7 +25,6 @@ import {
 type TxRow = PortfolioTransaction & { portfolio_id: number };
 
 function mapHeroApiRange(r: TimeRange): string {
-  if (r === "1H") return "1D";
   return r;
 }
 
@@ -94,6 +95,9 @@ export default function DashboardPage() {
 
   // Stock explorer state
   const [selectedStock, setSelectedStock] = useState<{ symbol: string; price: number } | null>(null);
+  const [newPortfolioName, setNewPortfolioName] = useState("");
+  const [createLoading, setCreateLoading] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   // Default portfolio (first one, or create if none)
   const defaultPortfolio = portfolios[0] ?? null;
@@ -110,12 +114,7 @@ export default function DashboardPage() {
       setSnapshot(snap);
 
       // Auto-create default portfolio if none exists
-      if (portfolioList.length === 0) {
-        const created = await api.createPortfolio("My Portfolio");
-        setPortfolios([created]);
-      } else {
-        setPortfolios(portfolioList);
-      }
+      setPortfolios(await ensureDefaultPortfolio(portfolioList));
     } catch (err) {
       setHeaderError(err instanceof Error ? err.message : "Failed to load account");
     } finally {
@@ -310,6 +309,7 @@ export default function DashboardPage() {
       const now = Date.now();
       // Throttle: only refresh if at least 2 seconds since last load
       if (now - lastLoadTime.current > 2000) {
+        lastLoadTime.current = now;
         void loadCore();
         setRefreshKey((k) => k + 1);
       }
@@ -320,10 +320,8 @@ export default function DashboardPage() {
       }
     }
     document.addEventListener("visibilitychange", handleVisibility);
-    window.addEventListener("focus", handleRefresh);
     return () => {
       document.removeEventListener("visibilitychange", handleVisibility);
-      window.removeEventListener("focus", handleRefresh);
     };
   }, [loadCore]);
 
@@ -335,6 +333,26 @@ export default function DashboardPage() {
     setSelectedStock(null);
   }, []);
 
+  const handleCreatePortfolio = useCallback(async (event: FormEvent) => {
+    event.preventDefault();
+    const name = newPortfolioName.trim();
+    if (!name) {
+      setCreateError("Enter a portfolio name");
+      return;
+    }
+    setCreateLoading(true);
+    setCreateError(null);
+    try {
+      await api.createPortfolio(name);
+      setNewPortfolioName("");
+      await loadCore();
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : "Could not create portfolio");
+    } finally {
+      setCreateLoading(false);
+    }
+  }, [newPortfolioName, loadCore]);
+
   const handleTradeComplete = useCallback(() => {
     // Refresh all data after trade
     void loadCore();
@@ -344,7 +362,12 @@ export default function DashboardPage() {
   return (
     <ProtectedRoute>
       <div className="stack" style={{ gap: "1.1rem", paddingBottom: "1.5rem" }}>
-        {headerError && <p className="error">{headerError}</p>}
+        {headerError && (
+          <p className="error" role="alert">
+            {headerError}{" "}
+            <button type="button" onClick={() => void loadCore()}>Retry</button>
+          </p>
+        )}
 
         <ErrorBoundary sectionName="Chart">
           <DashboardHeader
@@ -358,6 +381,15 @@ export default function DashboardPage() {
             percentChange={rangeChange.percentChange}
           />
         </ErrorBoundary>
+
+        <DashboardPortfoliosBar
+          portfolios={portfolios}
+          newPortfolioName={newPortfolioName}
+          onNewNameChange={setNewPortfolioName}
+          onCreate={(event) => void handleCreatePortfolio(event)}
+          createLoading={createLoading}
+          createError={createError}
+        />
 
         <ErrorBoundary sectionName="Watchlist">
           <DashboardWatchlist
@@ -382,6 +414,7 @@ export default function DashboardPage() {
         {selectedStock && defaultPortfolio && (
           <ErrorBoundary sectionName="Trade Panel">
             <StockTradePanel
+            key={selectedStock.symbol}
             portfolioId={defaultPortfolio.id}
             symbol={selectedStock.symbol}
             currentPrice={selectedStock.price}

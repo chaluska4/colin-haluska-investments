@@ -1,25 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { getToken } from "@/lib/auth/token";
+import { useIsAuthenticated, useIsClient } from "@/lib/auth/useAuth";
 
 export function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const [isReady, setIsReady] = useState(false);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const isClient = useIsClient();
+  const isAuthenticated = useIsAuthenticated();
 
   useEffect(() => {
-    const token = getToken();
-    const authed = Boolean(token);
-    setIsAuthenticated(authed);
-    setIsReady(true);
-    if (!authed) {
+    if (isClient && !isAuthenticated) {
       router.replace("/login");
     }
-  }, [router]);
+  }, [isClient, isAuthenticated, router]);
 
-  if (!isReady || !isAuthenticated) {
+  if (!isClient) {
+    return <p className="muted">Loading…</p>;
+  }
+
+  if (!isAuthenticated) {
     return null;
   }
 

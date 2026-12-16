@@ -184,7 +184,10 @@ export function StockExplorer({ onSelectStock }: Props) {
 
       <div className="row" style={{ gap: 8 }}>
         <input
+          id="stock-search"
+          name="stock-search"
           type="text"
+          aria-label="Search stocks"
           placeholder="Search any stock (e.g. META, Apple)"
           value={search}
           onChange={(e) => setSearch(e.target.value)}

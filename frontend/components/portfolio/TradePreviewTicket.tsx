@@ -93,7 +93,6 @@ export function TradePreviewTicket({ portfolioId, onPortfolioRefresh }: Props) {
   async function handleExecute() {
     if (isSubmitting.current) return;
     if (!preview?.can_execute) return;
-    isSubmitting.current = true;
     const pid = parseInt(portfolioId, 10);
     if (Number.isNaN(pid)) {
       setExecuteError("Invalid portfolio");
@@ -104,6 +103,7 @@ export function TradePreviewTicket({ portfolioId, onPortfolioRefresh }: Props) {
       setExecuteError("Invalid trade type");
       return;
     }
+    isSubmitting.current = true;
 
     setExecuting(true);
     setExecuteError(null);
@@ -230,7 +230,11 @@ export function TradePreviewTicket({ portfolioId, onPortfolioRefresh }: Props) {
           <span className="metric-label">Type</span>
           <select
             value={type}
-            onChange={(e) => setType(e.target.value as "BUY" | "SELL")}
+            onChange={(e) => {
+              setType(e.target.value as "BUY" | "SELL");
+              setPreview(null);
+              setShowModal(false);
+            }}
             disabled={busy}
             style={selectStyle}
           >

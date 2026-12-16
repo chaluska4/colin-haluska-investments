@@ -4,6 +4,7 @@ import type { CSSProperties } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, MarketQuote, Portfolio, SymbolSearchResult, TradePreviewResponse } from "@/lib/api/client";
 import { getToken } from "@/lib/auth/token";
+import { ensureDefaultPortfolio } from "@/lib/portfolio";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 
 const searchInputStyle: CSSProperties = {
@@ -188,12 +189,8 @@ export default function TradePage() {
     setError(null);
     try {
       const portfolios = await api.getPortfolios();
-      if (portfolios.length === 0) {
-        const created = await api.createPortfolio("My Portfolio");
-        setPortfolio(created);
-      } else {
-        setPortfolio(portfolios[0]);
-      }
+      const ready = await ensureDefaultPortfolio(portfolios);
+      setPortfolio(ready[0]);
 
       const { symbols } = await api.getMarketDataSymbols();
       const upperSymbols = symbols.map((s) => s.toUpperCase());

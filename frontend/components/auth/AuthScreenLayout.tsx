@@ -8,7 +8,7 @@ export function AuthScreenLayout({ children }: { children: ReactNode }) {
     <div
       style={{
         position: "relative",
-        minHeight: "100vh",
+        minHeight: "calc(100vh - 5rem)",
         marginLeft: "-1.25rem",
         marginRight: "-1.25rem",
         paddingLeft: "1.25rem",

@@ -1,6 +1,7 @@
 from .auth import (
     LoginRequest,
     LoginResponse,
+    LogoutResponse,
     RegisterRequest,
     RegisterResponse,
     VerifyResponse,
@@ -41,6 +42,7 @@ __all__ = [
     "HoldingRead",
     "LoginRequest",
     "LoginResponse",
+    "LogoutResponse",
     "PortfolioAnalytics",
     "PortfolioCreate",
     "PortfolioDeleteResponse",

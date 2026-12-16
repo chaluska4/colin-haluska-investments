@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { clearToken, getToken, setToken } from "@/lib/auth/token";
+import { API_BASE_URL } from "@/lib/api/config";
+import { clearToken, getToken, isSessionClosed, setToken } from "@/lib/auth/token";
 import {
   DashboardSnapshotSchema,
   MarketQuoteSchema,
@@ -11,24 +12,80 @@ import {
   TradePreviewResponseSchema,
 } from "./schemas";
 
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000";
-
 type RequestOptions = {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;
   auth?: boolean;
 };
 
-let isRefreshing = false;
+let refreshInFlight: Promise<string | null> | null = null;
 
-async function request<T>(path: string, options: RequestOptions = {}, schema?: z.ZodType<T>): Promise<T> {
+function errorMessage(payload: unknown, status: number): string {
+  if (typeof payload === "object" && payload !== null) {
+    const record = payload as { detail?: unknown; error?: unknown };
+    const detail = record.detail;
+    if (typeof detail === "string" && detail) return detail;
+    if (Array.isArray(detail)) {
+      const parts = detail.map((item) => {
+        if (typeof item === "string") return item;
+        if (typeof item === "object" && item !== null && "msg" in item) {
+          const loc = Array.isArray((item as { loc?: unknown }).loc)
+            ? (item as { loc: unknown[] }).loc.filter((part) => part !== "body").join(".")
+            : "";
+          const msg = String((item as { msg: unknown }).msg);
+          return loc ? `${loc}: ${msg}` : msg;
+        }
+        return "Invalid value";
+      });
+      if (parts.length > 0) return parts.join("; ");
+    }
+    if (
+      typeof record.error === "string" &&
+      record.error !== "HTTPException" &&
+      record.error !== "RequestValidationError"
+    ) {
+      return record.error;
+    }
+  }
+  return `Request failed: ${status}`;
+}
+
+function refreshAccessToken(): Promise<string | null> {
+  if (isSessionClosed()) return Promise.resolve(null);
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+          method: "POST",
+          credentials: "include",
+          cache: "no-store"
+        });
+        if (!res.ok || isSessionClosed()) return null;
+        const data = (await res.json()) as { access_token?: unknown };
+        if (typeof data.access_token !== "string" || !data.access_token) return null;
+        if (isSessionClosed()) return null;
+        setToken(data.access_token);
+        return data.access_token;
+      } catch {
+        return null;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+  }
+  return refreshInFlight;
+}
+
+async function request<T>(
+  path: string,
+  options: RequestOptions = {},
+  schema?: z.ZodType<T>,
+  isRetry = false
+): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
-  if (options.auth) {
-    const token = getToken();
-    if (token) headers.Authorization = `Bearer ${token}`;
-  }
+  const sentToken = options.auth ? getToken() : null;
+  if (sentToken) headers.Authorization = `Bearer ${sentToken}`;
 
   const res = await fetch(`${API_BASE_URL}${path}`, {
     method: options.method ?? "GET",
@@ -38,37 +95,24 @@ async function request<T>(path: string, options: RequestOptions = {}, schema?: z
     cache: "no-store"
   });
 
-  if (res.status === 401 && options.auth && !isRefreshing && path !== "/auth/refresh") {
-    isRefreshing = true;
-    try {
-      const refreshRes = await fetch(`${API_BASE_URL}/auth/refresh`, {
-        method: "POST",
-        credentials: "include",
-        cache: "no-store"
-      });
-      if (refreshRes.ok) {
-        const data = await refreshRes.json() as { access_token: string };
-        setToken(data.access_token);
-        isRefreshing = false;
-        return request<T>(path, options);
-      }
-    } catch {
-      // refresh failed
+  if (res.status === 401 && options.auth && !isRetry && !isSessionClosed()) {
+    const currentToken = getToken();
+    const freshToken =
+      currentToken && currentToken !== sentToken ? currentToken : await refreshAccessToken();
+    if (isSessionClosed()) {
+      throw new Error("Session expired");
     }
-    isRefreshing = false;
+    if (freshToken) {
+      return request<T>(path, options, schema, true);
+    }
     clearToken();
-    if (typeof window !== "undefined") window.location.href = "/login";
     throw new Error("Session expired");
   }
 
   let payload: unknown = null;
   try { payload = await res.json(); } catch { payload = null; }
   if (!res.ok) {
-    const detail =
-      typeof payload === "object" && payload !== null && "detail" in payload
-        ? String((payload as { detail: unknown }).detail)
-        : `Request failed: ${res.status}`;
-    throw new Error(detail);
+    throw new Error(errorMessage(payload, res.status));
   }
   if (schema) {
     try {

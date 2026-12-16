@@ -19,7 +19,7 @@ from slowapi.errors import RateLimitExceeded
 
 from .limiter import limiter
 from . import models
-from .database import engine
+from .database import engine, ensure_indexes
 from .routes import (
     analytics_router,
     auth_router,
@@ -32,6 +32,7 @@ from .routes import (
 )
 
 models.Base.metadata.create_all(bind=engine)
+ensure_indexes()
 
 app = FastAPI(
     title="Stock Market & Portfolio Tracker",
@@ -87,7 +88,7 @@ def validate_secret_key():
     secret = os.getenv("SECRET_KEY")
     if not secret:
         raise RuntimeError("SECRET_KEY environment variable is not set")
-    if secret == "dev-secret-key-change-in-production":
+    if secret in {"dev-secret-key-change-in-production", "fallback-dev-key"}:
         raise RuntimeError("SECRET_KEY must not use the default development value")
 
 
@@ -97,8 +98,11 @@ def log_market_data_config():
     api_key_present = bool(os.getenv("FINNHUB_API_KEY"))
     provider = get_provider()
     provider_name = "FinnhubProvider" if isinstance(provider, FinnhubProvider) else "StubProvider"
-    print(f"[Market Data] FINNHUB_API_KEY present: {api_key_present}")
-    print(f"[Market Data] Active provider: {provider_name}")
+    logging.getLogger("market_data").info(
+        "FINNHUB_API_KEY present: %s; active provider: %s",
+        api_key_present,
+        provider_name,
+    )
 
 
 @app.exception_handler(HTTPException)

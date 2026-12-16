@@ -7,11 +7,15 @@ from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..database import get_db
 from ..dependencies.auth import get_owned_portfolio_or_404
-from ..services.analytics import derive_holdings_from_transactions
-from .portfolios import get_portfolio_or_404
+from ..models.transaction import TradeSide
+from ..services.trading import get_shares_owned
 
 
 transactions_router = APIRouter()
+
+
+def _page(limit: int, offset: int, cap: int = 100) -> tuple[int, int]:
+    return min(max(limit, 1), cap), max(offset, 0)
 
 
 def _to_decimal(value) -> Decimal:
@@ -28,43 +32,34 @@ def create_transaction(
     portfolio: Annotated[models.Portfolio, Depends(get_owned_portfolio_or_404)],
 ):
     portfolio_id = portfolio.id
-
-    if transaction.transaction_type not in ["BUY", "SELL"]:
+    side = transaction.transaction_type
+    if side not in ("BUY", "SELL"):
         raise HTTPException(status_code=400, detail="transaction_type must be BUY or SELL")
 
     shares = _to_decimal(transaction.shares)
     price = _to_decimal(transaction.price)
+    if shares <= 0 or price <= 0:
+        raise HTTPException(status_code=400, detail="shares and price must be greater than 0")
     trade_value = shares * price
+    symbol = transaction.symbol.upper()
+    user = portfolio.user
 
-    transactions = db.query(models.Transaction).filter(
-        models.Transaction.portfolio_id == portfolio_id
-    ).all()
-
-    derived_holdings = derive_holdings_from_transactions(transactions)
-
-    current_shares = Decimal("0")
-    for holding in derived_holdings:
-        if holding["symbol"] == transaction.symbol.upper():
-            current_shares = holding["shares"]
-            break
-
-    if transaction.transaction_type == "BUY":
-        if _to_decimal(portfolio.cash_balance) < trade_value:
+    if side == "BUY":
+        if _to_decimal(user.cash_balance) < trade_value:
             raise HTTPException(status_code=400, detail="Insufficient cash")
-
-        portfolio.cash_balance = _to_decimal(portfolio.cash_balance) - trade_value
-
-    if transaction.transaction_type == "SELL":
-        if shares > current_shares:
+        user.cash_balance = _to_decimal(user.cash_balance) - trade_value
+    else:
+        owned = Decimal(str(get_shares_owned(portfolio_id, symbol, db)))
+        if shares > owned:
             raise HTTPException(status_code=400, detail="Cannot sell more shares than owned")
-
-        portfolio.cash_balance = _to_decimal(portfolio.cash_balance) + trade_value
+        user.cash_balance = _to_decimal(user.cash_balance) + trade_value
 
     new_transaction = models.Transaction(
+        user_id=user.id,
         portfolio_id=portfolio_id,
-        symbol=transaction.symbol.upper(),
-        transaction_type=transaction.transaction_type,
-        shares=shares,
+        symbol=symbol,
+        side=TradeSide(side),
+        shares=float(shares),
         price=price,
     )
 
@@ -85,8 +80,7 @@ def get_transactions(
     limit: int = 50,
     offset: int = 0,
 ):
-    if limit > 100:
-        limit = 100
+    limit, offset = _page(limit, offset)
     portfolio_id = portfolio.id
     base_query = db.query(models.Transaction).filter(
         models.Transaction.portfolio_id == portfolio_id

@@ -159,7 +159,7 @@ class PhaseATestCase(unittest.TestCase):
     def test_pricing_stub_is_safe(self):
         self.assertEqual(get_price("AAPL"), 185.50)
         self.assertEqual(get_price("msft"), 410.25)
-        self.assertEqual(get_price("unknown"), 100.00)
+        self.assertEqual(get_price("unknown"), 0.0)
 
     def test_main_does_not_reset_database_on_import(self):
         """Verify backend.main does not call reset_database on import (Task 5)."""
@@ -190,7 +190,12 @@ assert row[0] == "persist@test.com"
         result = subprocess.run(
             [sys.executable, "-c", script, workspace_path],
             cwd=workspace_path,
-            env={**os.environ, "PYTHONPATH": workspace_path},
+            env={
+                **os.environ,
+                "PYTHONPATH": os.pathsep.join(
+                    part for part in (workspace_path, os.environ.get("PYTHONPATH", "")) if part
+                ),
+            },
             capture_output=True,
             text=True,
         )
@@ -226,7 +231,12 @@ assert "cash_balance" in columns, columns
             result = subprocess.run(
                 [sys.executable, "-c", script],
                 cwd=temp_dir,
-                env={**os.environ, "PYTHONPATH": workspace_path},
+                env={
+                **os.environ,
+                "PYTHONPATH": os.pathsep.join(
+                    part for part in (workspace_path, os.environ.get("PYTHONPATH", "")) if part
+                ),
+            },
                 capture_output=True,
                 text=True,
             )

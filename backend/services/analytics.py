@@ -256,6 +256,24 @@ def calculate_realized_pl(transactions) -> float:
     return float(realized_pl)
 
 
+def _trade_side(tx) -> str:
+    side = tx.side
+    return side.value if hasattr(side, "value") else str(side)
+
+
+def cash_before_transactions(current_cash: float, transactions) -> float:
+    """Undo each fill so the curve starts from cash before these trades, not after them."""
+    net = Decimal("0")
+    for tx in transactions:
+        value = _to_decimal(tx.shares) * _to_decimal(tx.price)
+        side = _trade_side(tx)
+        if side == "BUY":
+            net -= value
+        elif side == "SELL":
+            net += value
+    return float(Decimal(str(current_cash)) - net)
+
+
 def compute_equity_curve_from_transactions(
     transactions,
     initial_cash_balance: float,
@@ -264,12 +282,18 @@ def compute_equity_curve_from_transactions(
     cash = Decimal(str(initial_cash_balance))
     positions: dict[str, Decimal] = {}
     points: List[dict] = []
+    prices: dict[str, Decimal] = {}
+
+    def price_for(symbol: str) -> Decimal:
+        if symbol not in prices:
+            prices[symbol] = _to_decimal(get_price_func(symbol))
+        return prices[symbol]
 
     for tx in transactions:
         symbol = tx.symbol.upper()
         shares = _to_decimal(tx.shares)
         price = _to_decimal(tx.price)
-        side = tx.side.value if hasattr(tx.side, "value") else str(tx.side)
+        side = _trade_side(tx)
 
         if side == "BUY":
             cash -= shares * price
@@ -281,7 +305,7 @@ def compute_equity_curve_from_transactions(
         holdings_value = Decimal("0")
         for held_symbol, held_shares in positions.items():
             if held_shares > 0:
-                holdings_value += held_shares * _to_decimal(get_price_func(held_symbol))
+                holdings_value += held_shares * price_for(held_symbol)
 
         points.append(
             {

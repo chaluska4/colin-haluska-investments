@@ -28,6 +28,7 @@ const articleStyle: CSSProperties = {
 function formatTimeAgo(dateString: string): string {
   try {
     const date = new Date(dateString);
+    if (Number.isNaN(date.getTime())) return "";
     const now = new Date();
     const diffMs = now.getTime() - date.getTime();
     const diffMins = Math.floor(diffMs / 60000);
@@ -145,7 +146,7 @@ export default function NewsPage() {
     setError(null);
     try {
       const response = await api.getNews();
-      setCategories(response.categories);
+      setCategories(response.categories ?? []);
       setLastUpdated(response.last_updated);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load news");
@@ -173,7 +174,11 @@ export default function NewsPage() {
             )}
           </div>
           <p className="muted" style={{ margin: 0, fontSize: "0.9rem" }}>
-            {loading ? "Loading..." : `${totalArticles} articles across ${categories.length} topics`}
+            {loading
+              ? "Loading..."
+              : error
+                ? "Couldn’t load headlines"
+                : `${totalArticles} articles across ${categories.length} topics`}
           </p>
         </div>
 
@@ -243,7 +248,7 @@ export default function NewsPage() {
                   No News Available
                 </span>
                 <span className="muted" style={{ fontSize: "0.85rem", maxWidth: 320 }}>
-                  Configure a news API key (NEWSAPI_KEY or FINNHUB_API_KEY) to enable live market news.
+                  No headlines are available right now.
                 </span>
               </div>
             </div>

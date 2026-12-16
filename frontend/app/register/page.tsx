@@ -1,11 +1,12 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AuthScreenLayout } from "@/components/auth/AuthScreenLayout";
 import { api } from "@/lib/api/client";
+import { getToken } from "@/lib/auth/token";
 
 const cardStyle: CSSProperties = {
   position: "relative",
@@ -72,6 +73,10 @@ export default function RegisterPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    if (getToken()) router.replace("/dashboard");
+  }, [router]);
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -89,7 +94,7 @@ export default function RegisterPage() {
     setLoading(true);
     try {
       await api.register(email.trim(), password);
-      router.push("/login");
+      router.push("/login?registered=1");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Registration failed");
     } finally {
@@ -139,9 +144,13 @@ export default function RegisterPage() {
           style={{ display: "flex", flexDirection: "column", gap: "1.1rem" }}
         >
           <div>
-            <label style={labelStyle}>Email</label>
+            <label htmlFor="register-email" style={labelStyle}>Email</label>
             <input
+              id="register-email"
+              name="email"
               type="email"
+              autoComplete="email"
+              aria-invalid={Boolean(error)}
               placeholder="Enter your email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -159,9 +168,14 @@ export default function RegisterPage() {
           </div>
 
           <div>
-            <label style={labelStyle}>Password</label>
+            <label htmlFor="register-password" style={labelStyle}>Password</label>
             <input
+              id="register-password"
+              name="password"
               type="password"
+              autoComplete="new-password"
+              minLength={6}
+              aria-invalid={Boolean(error)}
               placeholder="Create a password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -179,9 +193,14 @@ export default function RegisterPage() {
           </div>
 
           <div>
-            <label style={labelStyle}>Confirm Password</label>
+            <label htmlFor="register-confirm" style={labelStyle}>Confirm Password</label>
             <input
+              id="register-confirm"
+              name="confirm-password"
               type="password"
+              autoComplete="new-password"
+              minLength={6}
+              aria-invalid={Boolean(error)}
               placeholder="Confirm your password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
@@ -200,6 +219,7 @@ export default function RegisterPage() {
 
           {error && (
             <p
+              role="alert"
               style={{
                 margin: 0,
                 padding: "0.6rem 0.8rem",

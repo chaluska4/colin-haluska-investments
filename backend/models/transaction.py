@@ -16,6 +16,8 @@ class Transaction(Base):
     __tablename__ = "transactions"
     __table_args__ = (
         Index("ix_transaction_portfolio_timestamp", "portfolio_id", "timestamp"),
+        Index("ix_transaction_portfolio_symbol", "portfolio_id", "symbol"),
+        Index("ix_transaction_user_timestamp", "user_id", "timestamp"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
