@@ -1,10 +1,9 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AUTH_TOKEN_CHANGE_EVENT, clearToken, getToken } from "@/lib/auth/token";
+import { logout, useIsAuthenticated, useIsClient } from "@/lib/auth/useAuth";
 
 const navLinkStyle: CSSProperties = {
   display: "flex",
@@ -86,25 +85,8 @@ function NavLink({ href, children }: { href: string; children: React.ReactNode }
 
 export function Navbar() {
   const router = useRouter();
-  const [isMounted, setIsMounted] = useState(false);
-  const [token, setToken] = useState<string | null>(null);
-
-  useEffect(() => {
-    setIsMounted(true);
-    setToken(getToken());
-
-    function syncFromStorage() {
-      setToken(getToken());
-    }
-
-    window.addEventListener(AUTH_TOKEN_CHANGE_EVENT, syncFromStorage);
-    window.addEventListener("storage", syncFromStorage);
-
-    return () => {
-      window.removeEventListener(AUTH_TOKEN_CHANGE_EVENT, syncFromStorage);
-      window.removeEventListener("storage", syncFromStorage);
-    };
-  }, []);
+  const isMounted = useIsClient();
+  const isAuthenticated = useIsAuthenticated();
 
   return (
     <header
@@ -119,7 +101,7 @@ export function Navbar() {
       }}
     >
       <div
-        className="container"
+        className="container site-header-row"
         style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}
       >
         <Link
@@ -189,8 +171,8 @@ export function Navbar() {
             </span>
           </div>
         </Link>
-        <nav className="row" style={{ gap: "0.25rem" }}>
-          {isMounted && !token ? (
+        <nav className="site-nav" aria-label="Primary">
+          {isMounted && !isAuthenticated ? (
             <>
               <NavLink href="/login">Login</NavLink>
               <NavLink href="/register">Register</NavLink>
@@ -207,8 +189,9 @@ export function Navbar() {
                 <NewsIcon /> News
               </NavLink>
               <button
+                type="button"
                 onClick={() => {
-                  clearToken();
+                  void logout();
                   router.push("/login");
                 }}
                 style={{

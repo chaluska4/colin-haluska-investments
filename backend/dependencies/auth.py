@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from .. import models
 from ..database import get_db
@@ -44,6 +44,7 @@ def get_owned_portfolio_or_404(
 ) -> models.Portfolio:
     portfolio = (
         db.query(models.Portfolio)
+        .options(joinedload(models.Portfolio.user))
         .filter(
             models.Portfolio.id == portfolio_id,
             models.Portfolio.user_id == current_user.id,

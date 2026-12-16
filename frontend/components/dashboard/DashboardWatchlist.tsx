@@ -78,7 +78,7 @@ const addBtn: CSSProperties = {
   background: "rgba(47, 174, 255, 0.15)",
   border: "1px solid rgba(47, 174, 255, 0.35)",
   borderRadius: 6,
-  color: "var(--primary)",
+  color: "var(--accent-bright)",
   cursor: "pointer",
   fontSize: "0.85rem",
   fontWeight: 600,
@@ -317,7 +317,10 @@ export function DashboardWatchlist({
       {(onResolveAndAdd || onAddSymbol) && suggestions.length === 0 && (
         <form onSubmit={handleAdd} style={addForm}>
           <input
+            id="watchlist-add"
+            name="watchlist-symbol"
             type="text"
+            aria-label="Add ticker or company name"
             placeholder="Add ticker or company name"
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}

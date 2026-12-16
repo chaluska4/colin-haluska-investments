@@ -1,7 +1,7 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { FormEvent, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { api, TradePreviewResponse } from "@/lib/api/client";
 
 const executeButtonStyle: CSSProperties = {
@@ -141,6 +141,19 @@ export function StockTradePanel({
 
   const busy = loading || executing;
 
+  useEffect(() => {
+    setPreview(null);
+    setShowModal(false);
+    setError(null);
+    setExecuteError(null);
+  }, [symbol]);
+
+  function selectSide(next: "BUY" | "SELL") {
+    setType(next);
+    setPreview(null);
+    setShowModal(false);
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -253,7 +266,7 @@ export function StockTradePanel({
           <div className="row" style={{ gap: 8 }}>
             <button
               type="button"
-              onClick={() => setType("BUY")}
+              onClick={() => selectSide("BUY")}
               disabled={busy}
               style={{
                 flex: 1,
@@ -275,7 +288,7 @@ export function StockTradePanel({
             </button>
             <button
               type="button"
-              onClick={() => setType("SELL")}
+              onClick={() => selectSide("SELL")}
               disabled={busy}
               style={{
                 flex: 1,
@@ -300,12 +313,18 @@ export function StockTradePanel({
           <label className="stack" style={{ gap: 4 }}>
             <span className="muted" style={{ fontSize: "0.75rem" }}>Shares</span>
             <input
+              id="trade-shares"
+              name="shares"
               type="number"
               min={0}
               step="any"
               placeholder="0"
               value={shares}
-              onChange={(e) => setShares(e.target.value)}
+              onChange={(e) => {
+                setShares(e.target.value);
+                setPreview(null);
+                setShowModal(false);
+              }}
               disabled={busy}
               style={{ fontSize: "1.1rem", padding: "0.7rem 0.85rem" }}
             />

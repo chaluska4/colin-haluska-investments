@@ -48,19 +48,11 @@ class TradingTestCase(unittest.TestCase):
         Base.metadata.drop_all(bind=self.engine)
         Base.metadata.create_all(bind=self.engine)
         
-        # Register and verify user
         self.client.post(
             "/auth/register",
             json={"email": "trader@test.com", "password": "secret123"},
         )
-        db = self.TestingSessionLocal()
-        try:
-            vt = db.query(models.VerificationToken).first()
-            token = vt.token
-        finally:
-            db.close()
-        self.client.get(f"/auth/verify?token={token}")
-        
+
         # Login
         r = self.client.post(
             "/auth/login",
@@ -102,12 +94,12 @@ class TradingTestCase(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         data = r.json()
         self.assertEqual(data["symbol"], "AAPL")
-        self.assertEqual(data["side"], "BUY")
+        self.assertEqual(data["type"], "BUY")
         self.assertEqual(data["shares"], 10.0)
         self.assertEqual(data["price"], 185.50)
         
         expected_cash = initial_cash - (10.0 * 185.50)
-        self.assertAlmostEqual(data["remaining_cash_balance"], expected_cash, places=2)
+        self.assertAlmostEqual(data["new_cash_balance"], expected_cash, places=2)
 
     def test_sell_increases_cash(self):
         """Test that selling stock increases user cash balance."""
@@ -144,10 +136,10 @@ class TradingTestCase(unittest.TestCase):
         
         self.assertEqual(r.status_code, 200)
         data = r.json()
-        self.assertEqual(data["side"], "SELL")
+        self.assertEqual(data["type"], "SELL")
         
         expected_cash = cash_after_buy + (3.0 * 410.25)
-        self.assertAlmostEqual(data["remaining_cash_balance"], expected_cash, places=2)
+        self.assertAlmostEqual(data["new_cash_balance"], expected_cash, places=2)
 
     def test_cannot_buy_without_cash(self):
         """Test that buying without sufficient cash returns error."""
@@ -282,18 +274,7 @@ class TradingTestCase(unittest.TestCase):
             "/auth/register",
             json={"email": "other@test.com", "password": "secret123"},
         )
-        db = self.TestingSessionLocal()
-        try:
-            vt = (
-                db.query(models.VerificationToken)
-                .filter(models.VerificationToken.user_id != 1)
-                .first()
-            )
-            token = vt.token
-        finally:
-            db.close()
-        self.client.get(f"/auth/verify?token={token}")
-        
+
         r = self.client.post(
             "/auth/login",
             json={"email": "other@test.com", "password": "secret123"},

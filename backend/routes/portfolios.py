@@ -2,7 +2,7 @@ from decimal import Decimal
 from typing import Annotated, List
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from .. import models, schemas
 from ..database import get_db
@@ -12,22 +12,17 @@ from ..dependencies.auth import get_current_user
 portfolios_router = APIRouter()
 
 
-def get_portfolio_or_404(portfolio_id: int, db: Session) -> models.Portfolio:
-    from fastapi import HTTPException
-    portfolio = db.query(models.Portfolio).filter(models.Portfolio.id == portfolio_id).first()
-    if not portfolio:
-        raise HTTPException(status_code=404, detail="Portfolio not found")
-    return portfolio
-
-
 @portfolios_router.post("/portfolios", response_model=schemas.PortfolioRead)
 def create_portfolio(
     portfolio: schemas.PortfolioCreate,
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[models.User, Depends(get_current_user)],
 ):
+    name = portfolio.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Portfolio name cannot be empty")
     new_portfolio = models.Portfolio(
-        name=portfolio.name.strip(),
+        name=name,
         cash_balance=Decimal("0.00"),
         user_id=current_user.id,
     )
@@ -44,6 +39,7 @@ def get_portfolios(
 ):
     portfolios = (
         db.query(models.Portfolio)
+        .options(selectinload(models.Portfolio.holdings))
         .filter(models.Portfolio.user_id == current_user.id)
         .order_by(models.Portfolio.created_at.desc())
         .all()

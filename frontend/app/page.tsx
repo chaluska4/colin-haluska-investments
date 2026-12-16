@@ -1,9 +1,10 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AuthScreenLayout } from "@/components/auth/AuthScreenLayout";
+import { getToken } from "@/lib/auth/token";
 
 const cardStyle: CSSProperties = {
   position: "relative",
@@ -57,6 +58,10 @@ export default function HomePage() {
   const router = useRouter();
   const [primaryHover, setPrimaryHover] = useState(false);
   const [secondaryHover, setSecondaryHover] = useState(false);
+
+  useEffect(() => {
+    if (getToken()) router.replace("/dashboard");
+  }, [router]);
 
   return (
     <AuthScreenLayout>

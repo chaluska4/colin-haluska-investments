@@ -588,6 +588,7 @@ export function SciFiFinanceBackground() {
     }
 
     function animate() {
+      if (document.hidden) return;
       timeRef.current += 0.016;
 
       // Smooth mouse position with silky easing (lerp)
@@ -617,10 +618,23 @@ export function SciFiFinanceBackground() {
     window.addEventListener("resize", resizeCanvas);
     window.addEventListener("mousemove", handleMouseMove);
     window.addEventListener("mouseleave", handleMouseLeave);
-    animationRef.current = requestAnimationFrame(animate);
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    function onVisibility() {
+      if (!document.hidden && !reduceMotion) {
+        animationRef.current = requestAnimationFrame(animate);
+      }
+    }
+    if (reduceMotion) {
+      ctx!.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      drawAmbientGlows();
+    } else {
+      animationRef.current = requestAnimationFrame(animate);
+      document.addEventListener("visibilitychange", onVisibility);
+    }
 
     return () => {
       cancelAnimationFrame(animationRef.current);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("resize", resizeCanvas);
       window.removeEventListener("mousemove", handleMouseMove);
       window.removeEventListener("mouseleave", handleMouseLeave);

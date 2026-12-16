@@ -12,4 +12,6 @@ services:
         sync: false
       - key: FRONTEND_URL
         sync: false
+      - key: DATABASE_URL
+        sync: false
     pythonVersion: 3.11.0

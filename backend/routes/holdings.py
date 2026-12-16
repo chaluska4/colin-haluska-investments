@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..database import get_db
 from ..dependencies.auth import get_owned_portfolio_or_404
-from .portfolios import get_portfolio_or_404
 
 
 holdings_router = APIRouter()

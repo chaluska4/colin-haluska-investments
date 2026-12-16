@@ -85,19 +85,46 @@ export function InteractiveBubbleBackground() {
       createBubbles();
     }
 
+    let running = false;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    function startAnimation() {
+      if (running || reduceMotion || document.hidden) return;
+      running = true;
+      animationRef.current = requestAnimationFrame(animate);
+    }
+
+    function drawSettledFrame() {
+      ctx!.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      for (const bubble of bubblesRef.current) {
+        bubble.currentGlow = 0;
+        bubble.targetGlow = 0;
+        drawBubble(bubble, 0);
+      }
+    }
+
     function handleMouseMove(e: MouseEvent) {
       mouseRef.current = { x: e.clientX, y: e.clientY };
+      startAnimation();
     }
 
     function handleMouseLeave() {
       mouseRef.current = { x: -1000, y: -1000 };
+      startAnimation();
     }
 
     function handleResize() {
       if (resizeTimeoutRef.current) {
         clearTimeout(resizeTimeoutRef.current);
       }
-      resizeTimeoutRef.current = setTimeout(resizeCanvas, 100);
+      resizeTimeoutRef.current = setTimeout(() => {
+        resizeCanvas();
+        startAnimation();
+      }, 100);
+    }
+
+    function handleVisibility() {
+      if (!document.hidden) startAnimation();
     }
 
     function drawBubble(bubble: Bubble, glow: number) {
@@ -153,8 +180,14 @@ export function InteractiveBubbleBackground() {
       const { activationRadius, glowSmoothing, falloffPower } = CONFIG;
       const mouse = mouseRef.current;
 
+      if (document.hidden) {
+        running = false;
+        return;
+      }
+
       ctx!.clearRect(0, 0, window.innerWidth, window.innerHeight);
 
+      let settled = true;
       for (const bubble of bubblesRef.current) {
         // Calculate distance from cursor
         const dx = bubble.x - mouse.x;
@@ -177,9 +210,17 @@ export function InteractiveBubbleBackground() {
           bubble.currentGlow = 0;
         }
 
+        if (Math.abs(bubble.targetGlow - bubble.currentGlow) > 0.0005) {
+          settled = false;
+        }
+
         drawBubble(bubble, bubble.currentGlow);
       }
 
+      if (settled) {
+        running = false;
+        return;
+      }
       animationRef.current = requestAnimationFrame(animate);
     }
 
@@ -190,12 +231,18 @@ export function InteractiveBubbleBackground() {
     window.addEventListener("mousemove", handleMouseMove);
     window.addEventListener("mouseleave", handleMouseLeave);
     window.addEventListener("resize", handleResize);
+    document.addEventListener("visibilitychange", handleVisibility);
 
-    // Start animation
-    animationRef.current = requestAnimationFrame(animate);
+    if (reduceMotion) {
+      drawSettledFrame();
+    } else {
+      startAnimation();
+    }
 
     return () => {
+      running = true;
       cancelAnimationFrame(animationRef.current);
+      document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("mousemove", handleMouseMove);
       window.removeEventListener("mouseleave", handleMouseLeave);
       window.removeEventListener("resize", handleResize);

@@ -5,7 +5,7 @@ import type { DashboardSnapshot, PortfolioPerformancePoint } from "@/lib/api/cli
 import { DashboardHeroChart } from "@/components/dashboard/DashboardHeroChart";
 import { SkeletonBlock } from "@/components/ui/SkeletonBlock";
 
-export const TIME_RANGES = ["1H", "1D", "1W", "1M", "1Y", "ALL"] as const;
+export const TIME_RANGES = ["1D", "1W", "1M", "1Y", "ALL"] as const;
 export type TimeRange = (typeof TIME_RANGES)[number];
 
 const pillRow: CSSProperties = {

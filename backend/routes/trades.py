@@ -166,18 +166,27 @@ def preview_trade(
     )
 
 
+def _page(limit: int, offset: int, cap: int = 100) -> tuple[int, int]:
+    return min(max(limit, 1), cap), max(offset, 0)
+
+
 @trades_router.get("/transactions", response_model=List[schemas.TransactionRead])
 def get_transactions(
     current_user: Annotated[models.User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
+    limit: int = 100,
+    offset: int = 0,
 ):
     """
-    Get all transactions for the authenticated user.
+    Get recent transactions for the authenticated user.
     """
+    limit, offset = _page(limit, offset)
     transactions = (
         db.query(models.Transaction)
         .filter(models.Transaction.user_id == current_user.id)
         .order_by(models.Transaction.timestamp.desc())
+        .offset(offset)
+        .limit(limit)
         .all()
     )
     return transactions
@@ -197,8 +206,7 @@ def get_portfolio_transactions(
     """
     Get all transactions for a specific portfolio.
     """
-    if limit > 100:
-        limit = 100
+    limit, offset = _page(limit, offset)
     portfolio = (
         db.query(models.Portfolio)
         .filter(

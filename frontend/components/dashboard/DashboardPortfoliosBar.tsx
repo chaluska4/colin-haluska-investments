@@ -31,7 +31,10 @@ export function DashboardPortfoliosBar({
       </div>
       <form className="row" onSubmit={onCreate} style={{ flexWrap: "wrap" }}>
         <input
+          id="new-portfolio-name"
+          name="portfolio-name"
           type="text"
+          aria-label="New portfolio name"
           placeholder="New portfolio name"
           value={newPortfolioName}
           onChange={(e) => onNewNameChange(e.target.value)}

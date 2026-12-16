@@ -1,12 +1,12 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AuthScreenLayout } from "@/components/auth/AuthScreenLayout";
 import { api } from "@/lib/api/client";
-import { setToken } from "@/lib/auth/token";
+import { getToken, setToken } from "@/lib/auth/token";
 
 const cardStyle: CSSProperties = {
   position: "relative",
@@ -71,6 +71,12 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [registered, setRegistered] = useState(false);
+
+  useEffect(() => {
+    if (getToken()) router.replace("/dashboard");
+    setRegistered(new URLSearchParams(window.location.search).get("registered") === "1");
+  }, [router]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -78,7 +84,7 @@ export default function LoginPage() {
     setError(null);
     setLoading(true);
     try {
-      const data = await api.login(email, password);
+      const data = await api.login(email.trim(), password);
       if (!data?.access_token) {
         throw new Error("Login response missing access token");
       }
@@ -137,9 +143,13 @@ export default function LoginPage() {
           style={{ display: "flex", flexDirection: "column", gap: "1.1rem" }}
         >
           <div>
-            <label style={labelStyle}>Email</label>
+            <label htmlFor="login-email" style={labelStyle}>Email</label>
             <input
+              id="login-email"
+              name="email"
               type="email"
+              autoComplete="email"
+              aria-invalid={Boolean(error)}
               placeholder="Enter your email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -157,9 +167,13 @@ export default function LoginPage() {
           </div>
 
           <div>
-            <label style={labelStyle}>Password</label>
+            <label htmlFor="login-password" style={labelStyle}>Password</label>
             <input
+              id="login-password"
+              name="password"
               type="password"
+              autoComplete="current-password"
+              aria-invalid={Boolean(error)}
               placeholder="Enter your password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -176,8 +190,15 @@ export default function LoginPage() {
             />
           </div>
 
+          {registered && !error && (
+            <p className="success" role="status" style={{ margin: 0 }}>
+              Account created. Sign in to start trading.
+            </p>
+          )}
+
           {error && (
             <p
+              role="alert"
               style={{
                 margin: 0,
                 padding: "0.6rem 0.8rem",

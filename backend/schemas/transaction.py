@@ -5,10 +5,10 @@ from pydantic import BaseModel, Field
 
 
 class TransactionBase(BaseModel):
-    symbol: str
-    transaction_type: str
-    shares: float
-    price: float
+    symbol: str = Field(..., pattern=r"^[A-Za-z0-9]{1,10}$")
+    transaction_type: str = Field(..., pattern="^(BUY|SELL)$")
+    shares: float = Field(..., gt=0)
+    price: float = Field(..., gt=0)
 
 
 class TransactionCreate(TransactionBase):

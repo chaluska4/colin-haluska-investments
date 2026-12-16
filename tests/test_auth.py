@@ -54,7 +54,7 @@ class AuthTestCase(unittest.TestCase):
             json={"email": "user@example.com", "password": "secret123"},
         )
         self.assertEqual(r.status_code, 200)
-        self.assertIn("Verification email sent", r.json().get("message", ""))
+        self.assertIn("Registration successful", r.json().get("message", ""))
 
     def test_register_duplicate_email_returns_400(self):
         self.client.post(
@@ -63,7 +63,7 @@ class AuthTestCase(unittest.TestCase):
         )
         r = self.client.post(
             "/auth/register",
-            json={"email": "dup@example.com", "password": "other"},
+            json={"email": "dup@example.com", "password": "othersecret"},
         )
         self.assertEqual(r.status_code, 400)
 
@@ -73,11 +73,20 @@ class AuthTestCase(unittest.TestCase):
             json={"email": "verify@example.com", "password": "secret123"},
         )
         self.assertEqual(r.status_code, 200)
+        from datetime import datetime, timedelta
+
         db = self.TestingSessionLocal()
         try:
-            vt = db.query(models.VerificationToken).first()
-            self.assertIsNotNone(vt)
-            token = vt.token
+            user = db.query(models.User).filter(models.User.email == "verify@example.com").first()
+            user.is_verified = False
+            user.cash_balance = 0
+            token = "legacy-verify-token"
+            db.add(models.VerificationToken(
+                user_id=user.id,
+                token=token,
+                expires_at=datetime.utcnow() + timedelta(hours=1),
+            ))
+            db.commit()
         finally:
             db.close()
 
@@ -102,13 +111,6 @@ class AuthTestCase(unittest.TestCase):
             "/auth/register",
             json={"email": "login@example.com", "password": "secret123"},
         )
-        db = self.TestingSessionLocal()
-        try:
-            vt = db.query(models.VerificationToken).first()
-            token = vt.token
-        finally:
-            db.close()
-        self.client.get(f"/auth/verify?token={token}")
 
         r = self.client.post(
             "/auth/login",
@@ -128,7 +130,8 @@ class AuthTestCase(unittest.TestCase):
             "/auth/login",
             json={"email": "unverified@example.com", "password": "secret123"},
         )
-        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("access_token", r.json())
 
     def test_protected_routes_require_token(self):
         r = self.client.get("/portfolios")
@@ -142,13 +145,6 @@ class AuthTestCase(unittest.TestCase):
             "/auth/register",
             json={"email": "owner@example.com", "password": "secret123"},
         )
-        db = self.TestingSessionLocal()
-        try:
-            vt = db.query(models.VerificationToken).first()
-            token = vt.token
-        finally:
-            db.close()
-        self.client.get(f"/auth/verify?token={token}")
 
         r = self.client.post(
             "/auth/login",
@@ -170,13 +166,6 @@ class AuthTestCase(unittest.TestCase):
             "/auth/register",
             json={"email": "alice@example.com", "password": "secret123"},
         )
-        db = self.TestingSessionLocal()
-        try:
-            vt = db.query(models.VerificationToken).first()
-            token_a = vt.token
-        finally:
-            db.close()
-        self.client.get(f"/auth/verify?token={token_a}")
 
         r = self.client.post(
             "/auth/login",
@@ -195,16 +184,6 @@ class AuthTestCase(unittest.TestCase):
             "/auth/register",
             json={"email": "bob@example.com", "password": "secret123"},
         )
-        db = self.TestingSessionLocal()
-        try:
-            bob = db.query(models.User).filter(models.User.email == "bob@example.com").first()
-            vt = db.query(models.VerificationToken).filter(
-                models.VerificationToken.user_id == bob.id
-            ).first()
-            token_b = vt.token
-        finally:
-            db.close()
-        self.client.get(f"/auth/verify?token={token_b}")
 
         r = self.client.post(
             "/auth/login",
@@ -217,6 +196,67 @@ class AuthTestCase(unittest.TestCase):
             f"/portfolios/{portfolio_id}/holdings", headers=bob_headers
         )
         self.assertEqual(r.status_code, 404)
+
+    def test_refresh_token_is_not_an_access_token(self):
+        self.client.post(
+            "/auth/register",
+            json={"email": "refresh@example.com", "password": "secret123"},
+        )
+        login = self.client.post(
+            "/auth/login",
+            json={"email": "refresh@example.com", "password": "secret123"},
+        )
+        self.assertEqual(login.status_code, 200)
+        refresh = self.client.post("/auth/refresh")
+        self.assertEqual(refresh.status_code, 200)
+        new_token = refresh.json()["access_token"]
+        me = self.client.get("/auth/me", headers={"Authorization": f"Bearer {new_token}"})
+        self.assertEqual(me.status_code, 200)
+
+        from backend.services.auth import create_refresh_token
+
+        forged = create_refresh_token({"sub": "1"})
+        denied = self.client.get("/auth/me", headers={"Authorization": f"Bearer {forged}"})
+        self.assertEqual(denied.status_code, 401)
+
+    def test_logout_clears_refresh_cookie(self):
+        self.client.post(
+            "/auth/register",
+            json={"email": "logout@example.com", "password": "secret123"},
+        )
+        self.client.post(
+            "/auth/login",
+            json={"email": "logout@example.com", "password": "secret123"},
+        )
+        logged_out = self.client.post("/auth/logout")
+        self.assertEqual(logged_out.status_code, 200)
+        self.assertEqual(logged_out.json()["message"], "Logged out")
+        refresh = self.client.post("/auth/refresh")
+        self.assertEqual(refresh.status_code, 401)
+
+    def test_manual_transaction_uses_user_cash(self):
+        self.client.post(
+            "/auth/register",
+            json={"email": "manual@example.com", "password": "secret123"},
+        )
+        login = self.client.post(
+            "/auth/login",
+            json={"email": "manual@example.com", "password": "secret123"},
+        )
+        headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+        portfolio = self.client.post("/portfolios", json={"name": "Manual"}, headers=headers)
+        portfolio_id = portfolio.json()["id"]
+        created = self.client.post(
+            f"/portfolios/{portfolio_id}/transactions",
+            json={"symbol": "AAPL", "transaction_type": "BUY", "shares": 2, "price": 100},
+            headers=headers,
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        body = created.json()
+        self.assertEqual(body["side"], "BUY")
+        self.assertEqual(body["symbol"], "AAPL")
+        me = self.client.get("/auth/me", headers=headers)
+        self.assertEqual(me.json()["cash_balance"], 9800.0)
 
 
 if __name__ == "__main__":

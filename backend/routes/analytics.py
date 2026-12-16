@@ -1,7 +1,8 @@
 import os
+from collections import defaultdict
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Annotated, List
+from typing import Annotated, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
@@ -11,6 +12,7 @@ from ..database import get_db
 from ..dependencies.auth import get_current_user, get_owned_portfolio_or_404
 from ..services.analytics import (
     calculate_realized_pl,
+    cash_before_transactions,
     compute_equity_curve_from_transactions,
     compute_portfolio_analytics,
     compute_portfolio_analytics_from_transactions,
@@ -39,14 +41,7 @@ from ..schemas.portfolio import (
 analytics_router = APIRouter()
 
 
-@analytics_router.get(
-    "/portfolios/{portfolio_id}/analytics",
-    response_model=schemas.PortfolioAnalytics,
-)
-def get_portfolio_analytics(
-    db: Annotated[Session, Depends(get_db)],
-    portfolio: Annotated[models.Portfolio, Depends(get_owned_portfolio_or_404)],
-):
+def _compute_portfolio_analytics(db: Session, portfolio: models.Portfolio, preloaded_transactions: Optional[list] = None):
     """
     Compute portfolio analytics.
     
@@ -62,12 +57,15 @@ def get_portfolio_analytics(
     portfolio_id = portfolio.id
 
     # Check for transactions first (new trading system)
-    transactions = (
-        db.query(models.Transaction)
-        .filter(models.Transaction.portfolio_id == portfolio_id)
-        .order_by(models.Transaction.timestamp.asc())
-        .all()
-    )
+    if preloaded_transactions is None:
+        transactions = (
+            db.query(models.Transaction)
+            .filter(models.Transaction.portfolio_id == portfolio_id)
+            .order_by(models.Transaction.timestamp.asc(), models.Transaction.id.asc())
+            .all()
+        )
+    else:
+        transactions = preloaded_transactions
 
     if transactions:
         # Use transaction-based analytics
@@ -76,12 +74,12 @@ def get_portfolio_analytics(
         def _tx_time(tx):
             return tx.timestamp
 
-        symbols = {tx.symbol.upper() for tx in transactions}
+        by_symbol: dict = defaultdict(list)
+        for tx in transactions:
+            by_symbol[tx.symbol.upper()].append(tx)
         realized_by_symbol = {
-            sym: calculate_realized_pl(
-                sorted([tx for tx in transactions if tx.symbol.upper() == sym], key=_tx_time)
-            )
-            for sym in symbols
+            sym: calculate_realized_pl(sorted(rows, key=_tx_time))
+            for sym, rows in by_symbol.items()
         }
         total_realized_pl = sum(realized_by_symbol.values())
 
@@ -129,6 +127,17 @@ def get_portfolio_analytics(
         total_realized_pl=0.0,
         holdings=analytics["holdings"],
     )
+
+
+@analytics_router.get(
+    "/portfolios/{portfolio_id}/analytics",
+    response_model=schemas.PortfolioAnalytics,
+)
+def get_portfolio_analytics(
+    db: Annotated[Session, Depends(get_db)],
+    portfolio: Annotated[models.Portfolio, Depends(get_owned_portfolio_or_404)],
+):
+    return _compute_portfolio_analytics(db, portfolio)
 
 
 @analytics_router.get("/market-data/status")
@@ -252,7 +261,7 @@ def get_portfolio_summary(
     db: Annotated[Session, Depends(get_db)],
     portfolio: Annotated[models.Portfolio, Depends(get_owned_portfolio_or_404)],
 ):
-    analytics = get_portfolio_analytics(db=db, portfolio=portfolio)
+    analytics = _compute_portfolio_analytics(db=db, portfolio=portfolio)
     return PortfolioSummaryResponse(
         portfolio_id=analytics.portfolio_id,
         total_market_value=analytics.total_market_value,
@@ -272,7 +281,7 @@ def get_portfolio_positions(
     db: Annotated[Session, Depends(get_db)],
     portfolio: Annotated[models.Portfolio, Depends(get_owned_portfolio_or_404)],
 ):
-    analytics = get_portfolio_analytics(db=db, portfolio=portfolio)
+    analytics = _compute_portfolio_analytics(db=db, portfolio=portfolio)
     return analytics.holdings
 
 
@@ -295,11 +304,13 @@ def get_portfolio_performance(
 
     points = compute_equity_curve_from_transactions(
         transactions=transactions,
-        initial_cash_balance=float(portfolio.user.cash_balance),
+        initial_cash_balance=cash_before_transactions(
+            float(portfolio.user.cash_balance), transactions
+        ),
         get_price_func=get_price,
     )
 
-    if range == "ALL":
+    if range == "ALL" or not points:
         return points
 
     now = datetime.utcnow()
@@ -311,7 +322,16 @@ def get_portfolio_performance(
         "1Y": now - timedelta(days=365),
     }
     cutoff = cutoffs.get(range, cutoffs["1M"])
-    return [point for point in points if point["timestamp"] >= cutoff]
+    visible = [point for point in points if point["timestamp"] >= cutoff]
+    carried = None
+    for point in points:
+        if point["timestamp"] < cutoff:
+            carried = point
+        else:
+            break
+    if carried is not None:
+        return [carried, *visible]
+    return visible or [points[-1]]
 
 
 @analytics_router.get(
@@ -322,7 +342,7 @@ def get_portfolio_overview(
     db: Annotated[Session, Depends(get_db)],
     portfolio: Annotated[models.Portfolio, Depends(get_owned_portfolio_or_404)],
 ):
-    analytics = get_portfolio_analytics(db=db, portfolio=portfolio)
+    analytics = _compute_portfolio_analytics(db=db, portfolio=portfolio)
     cash_balance = float(portfolio.user.cash_balance)
     total_market_value = float(analytics.total_market_value)
     total_cost_basis = float(analytics.total_cost_basis)
@@ -363,12 +383,28 @@ def get_dashboard_snapshot(
         .all()
     )
 
+    grouped: dict = defaultdict(list)
+    portfolio_ids = [portfolio.id for portfolio in portfolios]
+    if portfolio_ids:
+        rows = (
+            db.query(models.Transaction)
+            .filter(models.Transaction.portfolio_id.in_(portfolio_ids))
+            .order_by(models.Transaction.timestamp.asc(), models.Transaction.id.asc())
+            .all()
+        )
+        for row in rows:
+            grouped[row.portfolio_id].append(row)
+
     total_portfolio_value = 0.0
     total_unrealized_pl = 0.0
     total_realized_pl = 0.0
 
     for portfolio in portfolios:
-        analytics = get_portfolio_analytics(db=db, portfolio=portfolio)
+        analytics = _compute_portfolio_analytics(
+            db=db,
+            portfolio=portfolio,
+            preloaded_transactions=grouped.get(portfolio.id, []),
+        )
         total_portfolio_value += float(analytics.total_market_value)
         total_unrealized_pl += float(analytics.total_unrealized_pl)
         total_realized_pl += float(analytics.total_realized_pl)
